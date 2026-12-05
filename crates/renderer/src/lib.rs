@@ -2,5 +2,6 @@
 //! and tests and examples can use them directly.
 
 pub mod config;
+pub mod fonts;
 pub mod state;
 pub mod view;

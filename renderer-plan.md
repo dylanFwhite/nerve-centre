@@ -129,20 +129,42 @@ part 3 needs geometry (rain %), and enums where part 3 chooses a style
   - enums that make invalid states unrepresentable
   - a library and a binary in one package
 
-### Part 3: the SVG template
-- Port of the design page's layout code: small `text`/`rect`/`line` helpers
-  writing SVG into a `String`; board, weather, week strip; weather icons.
-- Atkinson Hyperlegible `.ttf` files (regular and bold) committed with their
-  OFL licence and embedded in the binary. `ttf-parser` gives glyph widths to
-  trim (`…`) and wrap text.
-- `cargo run --example render` writes an SVG per scenario to open in a browser
-  (uses the library split from 2a).
-- New: `include_bytes!`, `std::fmt::Write`, XML escaping, font metrics.
+### Part 3: the SVG template and pixels
+`draw(&Dashboard) -> String` (SVG), then resvg draws it to a full-colour
+PNG. Rasterising moved here from part 4: browsers can't use our embedded font
+(resvg ignores `@font-face`, and a browser substitutes a font when it isn't
+installed), so only resvg's own output is an exact preview.
 
-### Part 4: pixels and HTTP (first visible result)
-- `resvg` draws the SVG to 800 × 480 pixels, saved as a full-colour PNG
-  (step one of the two-step plan).
-- axum serves `/dashboard.png` and `/dashboard.svg`.
+- Font: the original **Atkinson Hyperlegible**, static Regular and Bold TTFs
+  from Google Fonts (`ofl/atkinsonhyperlegible`), committed with `OFL.txt` in
+  `crates/renderer/fonts/` and embedded with `include_bytes!`. Not "Next",
+  which is variable-only.
+- The SVG uses exact ink values (`#ff0000`, …) and tint keys. Part 6 maps them
+  to inks, so part 3 previews look like a bright screen version.
+- Widths come from `ttf-parser` advance widths, ignoring kerning, which errs
+  slightly wide, so trimmed text always fits.
+- Modules:
+  - `fonts`: measure, `fit` with `…`, `wrap`
+  - `svg`: element builder, XML escaping
+  - `colours`: inks, tint keys, line colours
+  - `icons`: weather icons
+  - `draw`: the layout
+  - `raster`: resvg with the embedded fonts, reused by part 4
+- `cargo run -p renderer --example render` writes
+  `target/renders/{quiet,disrupted,stale,evening}.{svg,png}`.
+- **3a fonts** → **3b** SVG builder, colours, `raster`, headers and board,
+  first PNG → **3c** weather and icons → **3d** week strip and all four
+  scenarios.
+- New:
+  - `include_bytes!`, font units and advance widths
+  - `std::fmt::Write`
+  - struct update syntax (`..Default::default()`)
+  - XML escaping
+  - the usvg → resvg → tiny-skia pipeline
+  - SVG paths and arcs
+
+### Part 4: HTTP (first live result)
+- axum serves `/dashboard.png` and `/dashboard.svg`, using part 3's `raster`.
 - Wiring: MQTT message → update state → debounced redraw → latest image
   handed to the HTTP side.
 - New: axum routing and shared state; `tokio::sync::watch` (holds only the
@@ -193,7 +215,9 @@ part 3 needs geometry (rain %), and enums where part 3 chooses a style
 - **PNG, not JPEG**: JPEG is lossy and has no palette mode, so the inky library
   would treat it as full colour and dither it again.
 - Crate versions at planning time (1 Nov 2026): `resvg` 0.49, `axum` 0.8,
-  `png` 0.18, `ttf-parser` 0.25.
+  `png` 0.18, `ttf-parser` 0.25. Rechecked 5 Dec 2026: `resvg` 0.50
+  (`default-features = false, features = ["text"]`, so no system fonts),
+  `ttf-parser` 0.25.
 
 ## Design reference
 
