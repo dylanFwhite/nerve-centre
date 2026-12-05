@@ -48,6 +48,19 @@ pub enum Level {
     Closed,
 }
 
+impl Level {
+    /// Our level for one of TfL's severity codes.
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            10 | 13 | 18 | 19 => Level::Good,
+            0 | 7 | 9 | 12 | 14 | 15 | 17 => Level::Minor,
+            3 | 5 | 6 | 8 | 11 => Level::Severe,
+            1 | 2 | 4 | 16 | 20 => Level::Closed,
+            _ => Level::Unknown,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TflPlanned {
     /// First day covered, London date.
@@ -115,6 +128,15 @@ mod tests {
         assert_eq!(levels.into_iter().max(), Some(Level::Severe));
         assert!(Level::Unknown > Level::Good);
         assert!(Level::Unknown < Level::Minor);
+    }
+
+    #[test]
+    fn maps_codes_to_levels() {
+        assert_eq!(Level::from_code(10), Level::Good);
+        assert_eq!(Level::from_code(9), Level::Minor);
+        assert_eq!(Level::from_code(6), Level::Severe);
+        assert_eq!(Level::from_code(20), Level::Closed);
+        assert_eq!(Level::from_code(99), Level::Unknown);
     }
 
     #[test]

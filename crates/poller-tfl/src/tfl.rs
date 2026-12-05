@@ -137,7 +137,7 @@ pub fn parse_planned(
 
             disruptions.push(PlannedDisruption {
                 line_id: line.id.clone(),
-                level: level_for(status.status_severity),
+                level: Level::from_code(status.status_severity),
                 description: status.status_severity_description,
                 detail: status.reason.unwrap_or_default().trim().to_string(),
                 periods: status
@@ -164,7 +164,7 @@ fn to_line(api: ApiLine) -> Line {
     let level = api
         .line_statuses
         .iter()
-        .map(|s| level_for(s.status_severity))
+        .map(|s| Level::from_code(s.status_severity))
         .max()
         .unwrap_or(Level::Unknown);
 
@@ -187,17 +187,6 @@ fn to_line(api: ApiLine) -> Line {
         mode: api.mode_name,
         level,
         statuses,
-    }
-}
-
-/// Maps a TfL severity code to our 'level'
-fn level_for(code: u8) -> Level {
-    match code {
-        10 | 13 | 18 | 19 => Level::Good,
-        0 | 7 | 9 | 12 | 14 | 15 | 17 => Level::Minor,
-        3 | 5 | 6 | 8 | 11 => Level::Severe,
-        1 | 2 | 4 | 16 | 20 => Level::Closed,
-        _ => Level::Unknown,
     }
 }
 
@@ -242,15 +231,6 @@ mod tests {
             jubilee.statuses[0].reason.as_deref(),
             Some("Signal failure.")
         );
-    }
-
-    #[test]
-    fn maps_codes_to_levels() {
-        assert_eq!(level_for(10), Level::Good);
-        assert_eq!(level_for(9), Level::Minor);
-        assert_eq!(level_for(6), Level::Severe);
-        assert_eq!(level_for(20), Level::Closed);
-        assert_eq!(level_for(99), Level::Unknown);
     }
 
     fn date(text: &str) -> NaiveDate {

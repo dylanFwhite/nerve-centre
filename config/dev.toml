@@ -23,3 +23,8 @@ poll_seconds = 900
 
 [store]
 path = "data/dev-events.db"
+
+[renderer]
+timezone = "Europe/London"
+tfl_poll_seconds = 60
+weather_poll_seconds = 900

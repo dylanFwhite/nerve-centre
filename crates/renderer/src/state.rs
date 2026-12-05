@@ -88,8 +88,11 @@ impl State {
         } else if topic == topics.forecast {
             Ok(keep_newest(&mut self.forecast, Received::decode(payload)?))
         } else if let Some(name) = topic.strip_prefix(&topics.service_prefix) {
-            let status = Envelope::<ServiceStatus>::from_json(payload)?;
-            self.services.insert(name.to_string(), status.data);
+            let mut status = Envelope::<ServiceStatus>::from_json(payload)?.data;
+            if status.last_success.is_none() {
+                status.last_success = self.services.get(name).and_then(|held| held.last_success);
+            }
+            self.services.insert(name.to_string(), status);
             Ok(Outcome::Updated)
         } else {
             Ok(Outcome::Ignored)
@@ -236,6 +239,33 @@ mod tests {
         }
 
         assert_eq!(state.tfl_status.unwrap().data, status(Level::Good));
+    }
+
+    #[test]
+    fn keeps_the_last_known_success() {
+        let mut state = State::new(&topics());
+        let succeeded = "2026-11-01T08:00:00Z".parse().unwrap();
+        let online = ServiceStatus {
+            state: ServiceState::Online,
+            last_success: Some(succeeded),
+        };
+        // The Last Will a crash leaves behind.
+        let crashed = ServiceStatus {
+            state: ServiceState::Offline,
+            last_success: None,
+        };
+
+        let topic = "home/service/poller-tfl";
+        state
+            .apply(topic, &message(online, "2026-11-01T08:00:00Z"))
+            .unwrap();
+        state
+            .apply(topic, &message(crashed, "2026-11-01T08:03:00Z"))
+            .unwrap();
+
+        let held = &state.services["poller-tfl"];
+        assert_eq!(held.state, ServiceState::Offline);
+        assert_eq!(held.last_success, Some(succeeded));
     }
 
     #[test]

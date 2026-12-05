@@ -1,6 +1,3 @@
-mod config;
-mod state;
-
 use std::error::Error;
 use std::path::PathBuf;
 use std::pin::pin;
@@ -11,7 +8,8 @@ use nerve_core::payloads::service::ServiceState;
 use nerve_core::shutdown::shutdown_signal;
 use nerve_core::topics::Topics;
 
-use state::{Outcome, Received, State};
+use renderer::config;
+use renderer::state::{Outcome, Received, State};
 
 const SERVICE: &str = "renderer";
 
