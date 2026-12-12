@@ -3,6 +3,7 @@
 use chrono_tz::Tz;
 use nerve_core::config::MqttConfig;
 use serde::Deserialize;
+use std::net::SocketAddr;
 
 #[derive(Deserialize)]
 pub struct Config {
@@ -16,4 +17,5 @@ pub struct Settings {
     /// Poller intervals - Used to judge staleness.
     pub tfl_poll_seconds: u64,
     pub weather_poll_seconds: u64,
+    pub listen: SocketAddr,
 }

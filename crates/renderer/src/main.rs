@@ -2,17 +2,27 @@ use std::error::Error;
 use std::path::PathBuf;
 use std::pin::pin;
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
 
 use chrono::Utc;
 use nerve_core::mqtt::Connection;
 use nerve_core::shutdown::shutdown_signal;
 use nerve_core::topics::Topics;
+use tokio::net::TcpListener;
+use tokio::sync::{oneshot, watch};
+use tokio::task;
+use tokio::time::{Instant, sleep_until};
 
 use renderer::config;
+use renderer::http;
+use renderer::render::{Rendered, render};
 use renderer::state::{Outcome, State};
-use renderer::view::{Chip, Dashboard, Freshness, Panel, view};
+use renderer::view::{Dashboard, view};
 
 const SERVICE: &str = "renderer";
+/// How long to wait after a change before re-drawing
+const SETTLE: Duration = Duration::from_millis(250);
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -33,19 +43,39 @@ async fn run() -> Result<(), Box<dyn Error>> {
     );
     let config: config::Config = nerve_core::config::load(&path)?;
 
+    let listener = TcpListener::bind(config.renderer.listen).await?;
+
     let topics = Topics::new(&config.mqtt.topic_root)?;
     let mut state = State::new(&topics);
     let (mqtt, mut messages) =
         Connection::subscribe(&config.mqtt, SERVICE, State::filters(&topics))?;
 
+    let images: watch::Sender<Option<Arc<Rendered>>> = watch::Sender::new(None);
+
+    println!("serving http://{}/dashboard.png", listener.local_addr()?);
+    let (stop, stopped) = oneshot::channel::<()>();
+    let mut server = tokio::spawn(
+        axum::serve(listener, http::router(images.subscribe()))
+            .with_graceful_shutdown(async {
+                let _ = stopped.await;
+            })
+            .into_future(),
+    );
+
     let mut shutdown = pin!(shutdown_signal());
     let mut shown: Option<Dashboard> = None;
+    let mut draw_at: Option<Instant> = None;
 
     loop {
         tokio::select! {
             biased;
 
             _ = &mut shutdown => break,
+
+            result = &mut server => {
+                result??;
+                return Err("HTTP server stopped".into());
+            }
 
             message = messages.recv() => {
                 let Some(message) = message else {
@@ -55,11 +85,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
 
                 match state.apply(topic, message.payload()) {
                     Ok(Outcome::Updated) => {
-                        let dashboard = view(&state, &config.renderer, Utc::now());
-                        if shown.as_ref() != Some(&dashboard) {
-                            print(&dashboard);
-                            shown = Some(dashboard);
-                        }
+                        draw_at.get_or_insert(Instant::now() + SETTLE);
                     },
                     Ok(Outcome::Older) => println!("{topic}: older than the data held"),
                     Ok(Outcome::Ignored) => {}
@@ -67,72 +93,43 @@ async fn run() -> Result<(), Box<dyn Error>> {
                 }
                 mqtt.ack(&message).await?;
             }
+
+            () = until(draw_at) => {
+                draw_at = None;
+                let dashboard = view(&state, &config.renderer, Utc::now());
+                if shown.as_ref() != Some(&dashboard) {
+                    shown = Some(dashboard.clone());
+                    let started = Instant::now();
+                    match task::spawn_blocking(move || render(&dashboard)).await? {
+                        Ok(rendered) => {
+                            println!(
+                                "drew the dashboard: {} KB in {} ms",
+                                rendered.png.len() / 1024,
+                                started.elapsed().as_millis()
+                            );
+                            images.send_replace(Some(Arc::new(rendered)));
+                        },
+                        Err(error) => {
+                            eprintln!("can't draw the dashboard: {error}");
+                            // Try again on the next change.
+                            shown = None;
+                        }
+                    }
+                }
+            }
         }
     }
 
     println!("shutting down");
+    let _ = stop.send(());
+    server.await??;
     mqtt.disconnect(None).await?;
     Ok(())
 }
 
-/// Prints the dashboard as text
-fn print(dashboard: &Dashboard) {
-    print_panel("tube", &dashboard.board, |rows| {
-        for row in rows {
-            let level = format!("{:?}", row.level);
-            println!("  {:<20} {level:<8} {}", row.name, row.text);
-        }
-    });
-
-    print_panel("Weather", &dashboard.weather, |weather| {
-        let night = if weather.night { " (night)" } else { "" };
-        println!("  {}  {}{night}", weather.temp, weather.summary);
-        println!("  {}", weather.range);
-        println!("  {}", weather.wind);
-        let hours: Vec<String> = weather
-            .hours
-            .iter()
-            .map(|hour| format!("{} {} {}%", hour.label, hour.temp, hour.rain_chance))
-            .collect();
-        println!("  {}", hours.join(" | "));
-        if let Some(note) = &weather.note {
-            println!("  {note}");
-        }
-    });
-
-    print_panel("This week", &dashboard.week, |days| {
-        for day in days {
-            let chips: Vec<String> = day
-                .chips
-                .iter()
-                .map(|chip| match chip {
-                    Chip::Works { name, level, .. } => format!("{name} ({level:?})"),
-                    Chip::More { text } => text.clone(),
-                })
-                .collect();
-            let chips = if chips.is_empty() {
-                "-".to_string()
-            } else {
-                chips.join(", ")
-            };
-            println!("  {:<7} {chips}", day.label);
-        }
-    });
-    println!();
-}
-
-fn print_panel<T>(title: &str, panel: &Panel<T>, body: impl FnOnce(&T)) {
-    match panel {
-        Panel::Waiting => println!("{title}: waiting for data"),
-        Panel::Ready { data, freshness } => {
-            match freshness {
-                Freshness::Fresh { changed } => println!("{title} (changed {changed})"),
-                Freshness::Stale { since: Some(since) } => {
-                    println!("{title} (NO UPDATE SINCE {since}")
-                }
-                Freshness::Stale { since: None } => println!("{title} (NO UPDATE)"),
-            }
-            body(data)
-        }
+async fn until(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => sleep_until(deadline).await,
+        None => std::future::pending().await,
     }
 }

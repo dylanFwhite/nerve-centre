@@ -14,3 +14,7 @@ tokio.workspace = true
 ttf-parser.workspace = true
 resvg.workspace = true
 thiserror.workspace = true
+axum.workspace = true
+
+[dev-dependencies]
+tower.workspace = true

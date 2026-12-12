@@ -23,6 +23,8 @@ rusqlite = { version = "0.41", features = ["bundled"] }
 fs4 = "1"
 ttf-parser = "0.25"
 resvg = { version = "0.50", default-features = false, features = ["text"] }
+axum = "0.8"
+tower = { version = "0.5", features = ["util"]}
 
 [profile.release]
 strip = true
