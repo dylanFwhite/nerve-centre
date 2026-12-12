@@ -370,6 +370,7 @@ mod tests {
             tfl_poll_seconds: 60,
             weather_poll_seconds: 900,
             listen: ([127, 0, 0, 1], 8080).into(),
+            refresh_seconds: 300,
         }
     }
 

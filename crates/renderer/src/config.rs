@@ -18,4 +18,5 @@ pub struct Settings {
     pub tfl_poll_seconds: u64,
     pub weather_poll_seconds: u64,
     pub listen: SocketAddr,
+    pub refresh_seconds: u64,
 }

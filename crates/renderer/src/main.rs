@@ -59,11 +59,14 @@ async fn run() -> Result<(), Box<dyn Error>> {
     println!("serving http://{}/dashboard.png", listener.local_addr()?);
     let (stop, stopped) = oneshot::channel::<()>();
     let mut server = tokio::spawn(
-        axum::serve(listener, http::router(drawer.images.subscribe()))
-            .with_graceful_shutdown(async {
-                let _ = stopped.await;
-            })
-            .into_future(),
+        axum::serve(
+            listener,
+            http::router(drawer.images.subscribe(), config.renderer.refresh_seconds),
+        )
+        .with_graceful_shutdown(async {
+            let _ = stopped.await;
+        })
+        .into_future(),
     );
 
     let mut shutdown = pin!(shutdown_signal());
@@ -203,6 +206,7 @@ mod tests {
             tfl_poll_seconds: 60,
             weather_poll_seconds: 900,
             listen: ([127, 0, 0, 1], 8080).into(),
+            refresh_seconds: 300,
         };
         let state = State::new(&Topics::new("home").unwrap());
         let mut drawer = Drawer {

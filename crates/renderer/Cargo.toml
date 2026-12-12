@@ -15,6 +15,7 @@ ttf-parser.workspace = true
 resvg.workspace = true
 thiserror.workspace = true
 axum.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 tower.workspace = true
