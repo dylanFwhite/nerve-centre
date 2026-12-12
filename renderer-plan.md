@@ -173,14 +173,43 @@ installed), so only resvg's own output is an exact preview.
 - Outcome: `http://<dev machine>:8080/dashboard.png` shows live data.
 
 ### Part 5: staleness and HTTP caching
-- A timer re-checks staleness, so panels turn stale or recover without a
-  message arriving.
-- `ETag` = hash of the PNG bytes. `If-None-Match` match → `304 Not Modified`,
-  no body. The battery-powered display then skips both download and refresh.
-- `Cache-Control: max-age` hints when to check next. Fixed for now; commute-hour
-  schedule in phase 2.
-- `service/renderer` heartbeat; `last_success` = time of the last good render.
-- New: HTTP conditional requests, hashing.
+- **5a, timer and heartbeat:**
+  - A tick at the start of every minute looks at the dashboard again. Each
+    tick's deadline is worked out afresh from the wall clock (not
+    `interval_at`, which would drift from it, e.g. after NTP corrects the
+    Pi's clock at boot). The view depends on `now`
+    in more ways than staleness: the next weather hours, night shading,
+    midnight (`Today`, weekday stamps, finished works). The existing
+    `Dashboard` comparison means a tick only draws when something visible
+    changed.
+  - Each tick publishes `service/renderer` online. `last_success` = the last
+    time the served image was confirmed up to date: drawn successfully, or
+    the view unchanged. A failed draw doesn't count. Shutdown passes it to
+    `disconnect`.
+  - Its own heartbeat comes back through `service/+`. Dropped the plan to
+    ignore it: it costs one `view()` a minute, and the persistent session
+    keeps old subscriptions, so narrowing the filters wouldn't help either.
+  - Drawing moves into a `Drawer` struct (`shown`, `images`,
+    `last_success`) with one `refresh` method, used by the debounce and the
+    tick.
+  - Tests: the "time to the next minute" function, on and just before the
+    minute; `refresh` draws once, then only confirms.
+- **5b, HTTP caching:**
+  - `ETag` = SHA-256 of the content (`sha2` crate), first 16 hex characters,
+    computed once per drawing and stored in `Rendered`; PNG and SVG each have
+    their own. A content hash, not a counter: a counter restarts after a
+    redeploy and could match a different picture.
+  - `If-None-Match` (a list, `W/` weak forms, `*`) matching → `304 Not
+    Modified`, no body, still with `ETag` and `Cache-Control`. The
+    battery-powered display then skips both download and refresh.
+  - `Cache-Control: max-age` from `[renderer] refresh_seconds = 300`.
+    Commute-hour schedule in phase 2.
+  - Tests through the router: headers on 200, 304 on a match, 200 on a
+    different ETag, list/weak/`*` forms.
+- New: `Instant` vs wall-clock time, async methods on `&mut self`, HTTP conditional requests, cryptographic hashes and hex, the
+  `HeaderMap` extractor.
+- Parked for phase 2: if the renderer itself dies, the display keeps its last
+  image; the display client needs its own "server unreachable" warning.
 
 ### Part 6: the six-ink PNG (step two)
 - Per-pixel pass over resvg's output:
@@ -217,7 +246,7 @@ installed), so only resvg's own output is an exact preview.
 - Crate versions at planning time (1 Nov 2026): `resvg` 0.49, `axum` 0.8,
   `png` 0.18, `ttf-parser` 0.25. Rechecked 5 Dec 2026: `resvg` 0.50
   (`default-features = false, features = ["text"]`, so no system fonts),
-  `ttf-parser` 0.25.
+  `ttf-parser` 0.25. 12 Dec 2026: `axum` 0.8.9, `tower` 0.5, `sha2` 0.11.
 
 ## Design reference
 
